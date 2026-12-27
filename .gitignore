@@ -1,0 +1,23 @@
+# --- legacy WDK BUILD outputs (build.exe) ---
+objfre_*/
+objchk_*/
+buildfre_*.log
+buildchk_*.log
+*.pdb
+*.pch
+*.obj
+*.exe
+*.ilk
+
+# --- modern MSVC sample output ---
+build/
+
+# --- local toolchain / downloads (recreated by scripts\wdk\setup-wdk.ps1) ---
+/tools/wdk/
+
+# --- locally cloned reference projects (not part of this repository) ---
+/reference/
+
+# --- scratch ---
+/probe/
+/probe-modern/
