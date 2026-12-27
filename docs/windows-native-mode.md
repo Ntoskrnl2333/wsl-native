@@ -185,9 +185,13 @@ scripts/wdk/
   setup-wdk.ps1      下载 ISO、用 LessMSI 解包 MSI，合并成 tools\wdk\7600.16385.1（免管理员）
   download-wdk.py    带断点续传的 ISO 下载器（Python/OpenSSL；DSH 沙箱里 Schannel 被限制时也能用）
   build-native.cmd   通用的 WDK BUILD 封装：<project-dir> [x86|x64] [WIN7|WXP]
-tools/wdk/           ← 本地工具链（.gitignore，不进仓库）
-  7600.16385.1/      解包后的 WDK 7.1.0（约 592 MB、2586 个文件）
+tools/wdk/           ← setup-wdk.ps1 的默认解包/缓存目录（.gitignore，不进仓库）
+  7600.16385.1/      免管理员解包时生成的 WDK 7.1.0（约 592 MB、2586 个文件）
   GRMWDK_EN_7600_1.ISO  官方 ISO（619.8 MB）
+C:\WinDDK\           ← 本机实际使用的标准位置（build-native.cmd 优先查找）
+  7600.16385.1/      解包后的 WDK 7.1.0
+  GRMWDK_EN_7600_1.ISO
+  lessmsi/
 samples/native-smoke/
   main.c             最小 Native 程序（返回 42）
   sources, makefile  WDK 路线
@@ -203,7 +207,7 @@ reference/           ← 本地 clone 的参考项目（.gitignore）
 Microsoft Download Center 仍提供 WDK 7.1.0（`GRMWDK_EN_7600_1.ISO`，619.8 MB）。有两种落地方案：
 
 1. **官方安装（需要管理员）**：解压 ISO 后运行 `KitSetup.exe /install ALL /ui-level EXPRESS`，默认装到 `C:\WinDDK\7600.16385.1`。之后 `scripts\wdk\build-native.cmd` 会自动优先使用这个目录，不必再跑 `setup-wdk.ps1`。
-2. **免管理员解包（本机采用）**：`pwsh scripts\wdk\setup-wdk.ps1`。它做的是：
+2. **免管理员解包（无需管理员）**：`pwsh scripts\wdk\setup-wdk.ps1`。本机先用这种方式解包，之后把树移到了标准位置 `C:\WinDDK\7600.16385.1`（`build-native.cmd` 优先使用它）。脚本做的事：
    - 下载 ISO（已存在则复用）；
    - 用 Windows 自带的 `tar.exe` 从 ISO 里取出所需的 `WDK\*.msi` 和 `*.cab`；
    - 用 [LessMSI](https://github.com/activescott/lessmsi) 把每个 MSI 展开成 `SourceDir\WinDDK\7600.16385.win7_wdk.100208-1538\...`；
@@ -211,7 +215,7 @@ Microsoft Download Center 仍提供 WDK 7.1.0（`GRMWDK_EN_7600_1.ISO`，619.8 M
 
    过程中 MSI 自身无法用 `msiexec /a`（在受限 token 下会因连不上 Windows Installer 服务而 0x80070005），所以用了 LessMSI。
 
-本机结果：`tools\wdk\7600.16385.1`（591.7 MB，2586 个文件），关键内容：
+本机结果：`C:\WinDDK\7600.16385.1`（591.7 MB，2586 个文件；由脚本解包后移到标准位置），关键内容：
 
 - `bin\setenv.bat`、`bin\makefile.def`、`bin\x86\build.exe`；
 - `bin\x86\x86\cl.exe`（x86 编译器）、`bin\x86\amd64\cl.exe`（x64 交叉编译器）；
@@ -414,4 +418,4 @@ Native 程序在 Win32 下无法启动/附加，通常做法是内核调试：
 | 直接用 `msiexec /a` 解包 MSI | ❌ 0x80070005（受限 token 下连不上 Installer 服务），改用 LessMSI |
 | OACR 启用构建 | ❌ 无法写 `HKCU\Software\Microsoft\OACR`；统一用 `no_oacr` |
 
-DSH 环境备注：本机 DSH 的 Windows 沙箱里，PowerShell 的 Schannel HTTPS 与系统 `curl` 会因 `AcquireCredentialsHandle` 失败而报 SSL 错，所以 `download-wdk.py` 和 `setup-wdk.ps1` 的下载均走 Python 的 OpenSSL 链路；文件写入限制在仓库工作区，因此 WDK 解包在 `tools\wdk\` 而非 `C:\WinDDK\`（如果有管理员权限，运行官方 KitSetup 会更标准）。
+DSH 环境备注：本机 DSH 的 Windows 沙箱里，PowerShell 的 Schannel HTTPS 与系统 `curl` 会因 `AcquireCredentialsHandle` 失败而报 SSL 错，所以 `download-wdk.py` 和 `setup-wdk.ps1` 的下载均走 Python 的 OpenSSL 链路；文件写入曾限制在仓库工作区，因此最初把 WDK 解包在 `tools\wdk\`，之后会话文件权限放开，已将 WDK 树、ISO 与 LessMSI 移到 `C:\WinDDK\`（脚本优先使用该位置）。
