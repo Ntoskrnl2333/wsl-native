@@ -302,6 +302,7 @@ imports: ntdll.dll
 5. **`build` 的状态缓存**在 WDK 根（`build.dat`）和源目录（`objfre_*`、`buildfre_*.log`）里；改完 `sources` 后强制重编可删 `objfre_*` 或加 `/f`。
 6. **控制台代码页 936**：本机 PowerShell 默认 GBK，`build` 的英文输出一般无碍，但中文错误信息在混合输出时可能乱码。需要时 `chcp 65001`。
 7. **旧编译器**：`cl` 是 Visual C++ 9.0（VS2008 SP1 时代，15.00.30729.207）。它可以编译 C，但别指望现代 C++ 特性（C++11 及以后）。写 C 够用；要用新语言特性请走路线 B。
+8. **从 DSH 工作区移出的 WDK 会带着沙箱 ACL / Low integrity 标签**：DSH 的 Windows 沙箱会给工作区文件打上自定义 SID 与 `Low Mandatory Level`。把解包好的 WDK 直接移动到 `C:\WinDDK` 后这些标签还在，实测从这种文件启动的 `nmake` 会把子进程也带成 Low 完整性，无法在 Medium 目录里创建临时文件，`build` 报 `U1054: cannot create inline file 'C:\Users\...\Temp'`。解决：用 `robocopy` 默认模式（`/COPY:DAT`，不带 `/COPY:S`）把树复制到新目录以获得正常 ACL，再替换旧目录；或重置该树的 ACL/完整性标签。
 
 ## 4. 现代 MSVC 路线（推荐写新代码时用）
 
