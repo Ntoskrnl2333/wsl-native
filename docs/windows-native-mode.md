@@ -347,6 +347,8 @@ Windows SDK 的 `winternl.h` 只声明了少量 Native API（`NtQueryInformation
 
 许可证各不相同，引入到本仓库前请核对。
 
+历史代码 NativeShell 用 VS 2022 的 MSVC 重新编译的实验与结果见第 7 节。
+
 ## 5. Native Mode 程序的运行与测试
 
 ### 5.1 只能通过 BootExecute / native 环境启动
@@ -384,7 +386,47 @@ Native 程序在 Win32 下无法启动/附加，通常做法是内核调试：
 
 （当前仓库尚处于环境准备阶段；`samples/native-smoke` 只是工具链冒烟程序，不是项目实现。）
 
-## 7. 参考资料
+## 7. 实验：用新版 MSVC 编译 NativeShell（2026-12-31）
+
+NativeShell 原本用 WDK 7.1.0 自带的 cl 15.00（VC9）编译。实测 VS 2022 Community 17.14 的 MSVC 14.44（v143）**可以**编译它，x86/x64 都能产出 Subsystem=Native、只导入 `ntdll.dll` 的 EXE。有两种做法：
+
+### 7.1 方案 A：新 `cl` + WDK 7.1.0 头文件/库（源码零修改，推荐）
+
+- 用 VS 2022 开发者环境（`VsDevCmd.bat -arch=amd64` / `-arch=x86`）提供 `cl` 14.44 与 `link`。
+- 不采用 PCH，清空 VS 自带的 `INCLUDE`/`LIB` 后用 `/I` 按 WDK 的顺序包含：`inc\ddk`、项目 `ndk`、`inc\api`、`inc\crt`，避免新旧头文件混用。
+- 命令行宏与 WDK 构建基本一致：x64 为 `_WIN64 _AMD64_ AMD64`，x86 为 `_X86_=1 i386=1`；另有 `_WIN32_WINNT=0x0601`、`WINVER=0x0601`、`NTDDI_VERSION=0x06010000`、`NT_UP=1`、`NT_INST=0`、`WIN32=100`、`_NT1X_=100`、`WINNT=1`、`WIN32_LEAN_AND_MEAN=1`、`CONDITION_HANDLING=1`、`NDEBUG`、`_DLL=1`、`DEVL=1`、`_WIN32_IE=0x0800`；外加 `WIN32_NO_STATUS`、`NTOS_MODE_USER`（没有 PCH 时必须加到命令行：`ntreg.c` 先包含 `ntreg.h → ntndk.h`，否则 NDK 会走入内核分支并触发 `arch/ketypes.h` 的 `#error "Unknown processor"`）。
+- 编译选项：`/TC /GS /O2 /W3 /Zc:wchar_t-`。
+- 链接：`/SUBSYSTEM:NATIVE /NODEFAULTLIB /ENTRY:NtProcessStartup`（x86 用 `NtProcessStartup@4`），目标库为 WDK 7.1.0 的 `nt.lib`、`ntdll.lib`、`ntdllp.lib`、`BufferOverflow.lib`。
+  - `ntdllp.lib` 是 WDK 为 `USE_NTDLL` 准备的 CRT 导入库；`sprintf`、`_vsnprintf`、`strnlen`、`isspace` 等 CRT 函数实际解析到 ntdll 的兼容导出，WDK 的 `build.exe` 通过 `NTDLL_CRT` 自动链接它。
+  - `BufferOverflow.lib` 为 `/GS` 提供 cookie 与失败处理，只依赖 ntdll 的 `Rtl*`，不会引入 `kernel32`。
+- 新版 cl 的 `/GS` 比老编译器多引用 `__report_rangecheckfailure`（WDK 7 的库里没有）：补一个 `__debugbreak(); for(;;){}` 的 stub 即可。
+- 结果（`/GS /O2`）：x86 20,992 B、x64 25,600 B；Subsystem=Native，导入仅 ntdll。若改 `/GS-`，去掉 `BufferOverflow.lib`、补 `__security_init_cookie` 空 stub，得到 x86 19,968 B、x64 24,064 B。
+- 该方案不需要改动 NativeShell 源码/NDK，也不使用 `build.exe`；脚本直接调用 `cl`/`link` 并手工列出 11 个 `.c` 文件。
+
+### 7.2 方案 B：新 `cl` + 纯 Windows SDK 10.0.26100（不用 WDK 7）
+
+也可以只用 VS 2022 + Windows SDK，但需要几处编译兼容修改：
+
+1. **NDK 与现代 `winnt.h` 冲突**：`ndk/rtltypes.h` 重新定义了现代 `winnt.h` 已有的 `EXCEPTION_UNWINDING`、`EXCEPTION_EXIT_UNWIND`、`EXCEPTION_STACK_INVALID`、`EXCEPTION_UNWIND`、`EXCEPTION_COLLIDED_UNWIND` 宏（值也不同：NDK 的 COLLIDED 是 0x20，现代是 0x40）以及 `_EXCEPTION_REGISTRATION_RECORD`。用 `#if !defined(NDK_COMPAT_MODERN_WINNT)` 包住这些块，并在编译时定义 `NDK_COMPAT_MODERN_WINNT` 即可（`dist-msvc/patches/rtltypes.h.modern-winnt.patch`）。
+2. **旧式 `swprintf`**：`file.c` 有 4 处 `swprintf(buf, fmt, ...)`（旧 CRT 没有长度参数）；现代 `<stdio.h>` 的签名是 `swprintf(wchar_t *, size_t, const wchar_t *, ...)`，会报 C2198 或按错误参数编译。改为 `swprintf_s(buf, ARRAYSIZE(buf), fmt, ...)`（ntdll 同样导出 `swprintf_s`）。
+3. **`_NO_CRT_STDIO_INLINE`**：现代 UCRT 头文件把 `sprintf`/`_vsnprintf`/`swprintf_s` 实现成内联包装器，调用 `ucrtbase` 的 `__stdio_common_vsprintf`/`__stdio_common_vswprintf_s`；Native Mode 没有加载 `ucrtbase`，链接会缺这两个符号。定义 `_NO_CRT_STDIO_INLINE` 后它们变成普通导入声明，链接到 ntdll 的同名兼容导出。
+4. **ntdll 导入库**：SDK 的 `ntdll.lib` 不包含全部 CRT 兼容导出（例如 `isspace`）。用 `dumpbin /exports ntdll.dll` + `lib /def:...` 生成一份包含 ntdll 全部导出的导入库（本机 x64 2522 个、x86 2523 个）。x64 用它 + SDK 的 `um\x64\nt.lib` 即可；x86 还要链 SDK 的 `um\x86\ntdll.lib`，因为它提供 stdcall 装饰名的 Native API 导入别名（`__imp__RtlAllocateHeap@12` 等）。
+5. **启动库**：用 SDK 的 `nt.lib`（`NtProcessStartup` 启动、调用 `main`），配 `/GS-` 并补 `__security_init_cookie` 空 stub；也可以不用它、自己写 `NtProcessStartup(PPEB)`（见第 4 节）。
+
+- 结果（`/GS- /O2`）：x86 19,968 B、x64 24,064 B；Subsystem=Native，导入仅 ntdll。
+- 仍属实验：上游 `sources`/`build.exe` 不支持这条路线；补丁只作用在构建副本上。
+
+### 7.3 产物与验证
+
+本机实验产物在 `reference/NativeShell/dist-msvc/`（`reference/` 被 git 忽略）：
+
+- `NativeShell-msvc2022-wdkheaders-x86.exe`（20,992 B）/ `...-x64.exe`（25,600 B）：方案 A，`/GS`；
+- `NativeShell-msvc2022-modernsdk-x86.exe`（19,968 B）/ `...-x64.exe`（24,064 B）：方案 B，`/GS-`；
+- `patches/`：`rtltypes.h.modern-winnt.patch`、`file.c.swprintf.patch`、`stub_cookie.c`、`stub_gs.c`；`SHA256SUMS.txt`。
+
+验证：四个产物均 `Subsystem=Native (1)`、只导入 `ntdll.dll`，入口为 `NtProcessStartup` / `NtProcessStartup@4`；导入符号逐个对照当前系统的 ntdll 导出（x64 查 `System32`，x86 查 `SysWOW64`）全部存在。方案 B（`/GS-`）的导入表比 WDK 构建少了 `RtlCaptureContext`/`RtlLookupFunctionEntry`/`RtlUnhandledExceptionFilter`/`RtlVirtualUnwind`（`/GS` 失败处理相关）和 `swprintf`，多了 `strlen`/`wcscpy`/`wcslen` 与 `swprintf_s`；不影响 Native 子系统属性。无论哪种方案，都仍然不能从 Win32 启动，运行测试仍只能用 BootExecute/虚拟机（第 5 节）。
+
+## 8. 参考资料
 
 - [Inside Native Applications — Mark Russinovich（Sysinternals）](https://learn.microsoft.com/en-us/sysinternals/resources/inside-native-applications)
 - [amdf/NativeShell](https://github.com/amdf/NativeShell)（BUILD 环境、BootExecute、add.reg）
