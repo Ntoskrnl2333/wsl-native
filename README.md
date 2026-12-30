@@ -29,6 +29,13 @@ cmd /c scripts\wdk\build-native.cmd samples\native-smoke x64 WIN7
 cmd /c samples\native-smoke\build-modern.cmd x64
 ```
 
+用新版 MSVC 重新编译 NativeShell（源码零修改，保留 `/GS`；需要 WDK 7.1.0 的头文件/库，细节见 [docs/windows-native-mode.md](docs/windows-native-mode.md) 第 7 节）：
+
+```powershell
+# x86 + x64 → reference\NativeShell\out-msvc\<arch>\native.exe
+pwsh scripts\msvc\build-nativeshell.ps1
+```
+
 注意：
 
 - Native Mode 程序**不能**从 Win32 进程（cmd / Explorer / PowerShell）启动，必须由 `smss.exe` 按 `BootExecute` 在启动阶段运行；请只在虚拟机中测试，见 [docs/windows-native-mode.md](docs/windows-native-mode.md) 第 5 节。
@@ -40,6 +47,7 @@ cmd /c samples\native-smoke\build-modern.cmd x64
 | --- | --- |
 | [docs/windows-native-mode.md](docs/windows-native-mode.md) | Windows Native Mode 开发指南：原理、NativeShell 拆解、两条工具链、踩坑记录、验证结果 |
 | [scripts/wdk/](scripts/wdk/) | `setup-wdk.ps1`（解包 WDK 7.1.0）、`download-wdk.py`（ISO 下载器）、`build-native.cmd`（通用 WDK 构建封装） |
+| [scripts/msvc/](scripts/msvc/) | `build-nativeshell.ps1` / `.cmd`：用 VS 2022 MSVC + WDK 7.1.0 头文件/库编译 NativeShell（方案 A）；`stub-rangecheck.c` |
 | [samples/native-smoke/](samples/native-smoke/) | 最小 Native Mode 示例：`sources` + `makefile`（WDK）与 `build-modern.cmd`（MSVC） |
 | `C:\WinDDK\7600.16385.1`（本机）/ `tools\wdk\`（`.gitignore`） | 已解包的 WDK 7.1.0、ISO 与 LessMSI；`setup-wdk.ps1` 免管理员解包的默认落点是 `tools\wdk\`，本机已移至标准位置 |
 | `reference/` | 本地 clone 的 [NativeShell](https://github.com/amdf/NativeShell) / [WinNative](https://github.com/BlueSkeye/WinNative)（`.gitignore`） |

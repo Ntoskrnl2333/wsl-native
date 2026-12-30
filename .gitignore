@@ -11,6 +11,7 @@ buildchk_*.log
 
 # --- modern MSVC sample output ---
 build/
+out-msvc/
 
 # --- local toolchain / downloads (recreated by scripts\wdk\setup-wdk.ps1) ---
 /tools/wdk/

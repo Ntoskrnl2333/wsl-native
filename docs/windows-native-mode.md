@@ -418,13 +418,32 @@ NativeShell 原本用 WDK 7.1.0 自带的 cl 15.00（VC9）编译。实测 VS 20
 
 ### 7.3 产物与验证
 
-本机实验产物在 `reference/NativeShell/dist-msvc/`（`reference/` 被 git 忽略）：
+本机实验产物在 `reference/NativeShell/dist-msvc/`（`reference/` 被 git 忽略）；方案 A 也可以直接用 7.4 的脚本重新构建到 `out-msvc/`：
 
 - `NativeShell-msvc2022-wdkheaders-x86.exe`（20,992 B）/ `...-x64.exe`（25,600 B）：方案 A，`/GS`；
 - `NativeShell-msvc2022-modernsdk-x86.exe`（19,968 B）/ `...-x64.exe`（24,064 B）：方案 B，`/GS-`；
 - `patches/`：`rtltypes.h.modern-winnt.patch`、`file.c.swprintf.patch`、`stub_cookie.c`、`stub_gs.c`；`SHA256SUMS.txt`。
 
 验证：四个产物均 `Subsystem=Native (1)`、只导入 `ntdll.dll`，入口为 `NtProcessStartup` / `NtProcessStartup@4`；导入符号逐个对照当前系统的 ntdll 导出（x64 查 `System32`，x86 查 `SysWOW64`）全部存在。方案 B（`/GS-`）的导入表比 WDK 构建少了 `RtlCaptureContext`/`RtlLookupFunctionEntry`/`RtlUnhandledExceptionFilter`/`RtlVirtualUnwind`（`/GS` 失败处理相关）和 `swprintf`，多了 `strlen`/`wcscpy`/`wcslen` 与 `swprintf_s`；不影响 Native 子系统属性。无论哪种方案，都仍然不能从 Win32 启动，运行测试仍只能用 BootExecute/虚拟机（第 5 节）。
+
+### 7.4 可复用脚本
+
+方案 A 已做成仓库脚本：
+
+- `scripts\msvc\build-nativeshell.ps1`（PowerShell 5.1 / 7 均可用）和 `scripts\msvc\build-nativeshell.cmd`（转发包装）。
+- 默认构建 `reference\NativeShell` 的 x86 + x64，产物在 `reference\NativeShell\out-msvc\<arch>\native.exe`；`scripts\msvc\stub-rangecheck.c` 提供新版 cl `/GS` 需要的 `__report_rangecheckfailure`。
+- 用法：
+
+  ```powershell
+  pwsh scripts\msvc\build-nativeshell.ps1                 # x86 + x64（默认）
+  pwsh scripts\msvc\build-nativeshell.ps1 -Architecture x64
+  cmd /c scripts\msvc\build-nativeshell.cmd -Architecture x86
+  ```
+
+  参数：`-Architecture x86|x64|all`（默认 `all`）、`-ProjectDir <NativeShell 目录>`、`-BuildDir <构建根目录>`（输出到 `<BuildDir>\<arch>\`）。
+- 脚本做的事：解析 `sources` 里的 `TARGETNAME`/`SOURCES`（支持续行）；要求源文件是 `.c`；如果项目里有 `ndk\` 会自动加入 include；调用 `VsDevCmd.bat` 并清空 `INCLUDE`/`LIB`，用 WDK 7 的 include 与库编译/链接（`/GS /O2`）；最后检查 PE 头 `Subsystem=Native (1)`。每次构建先清掉输出目录里的 `*.obj` 做全量编译，并生成 `build-msvc-<arch>.cmd` 保留实际命令行。
+- 依赖：VS 2022（vswhere 查找带 `VC.Tools.x86.x64` 的安装）、WDK 7.1.0（`WDK_ROOT` → `C:\WinDDK\7600.16385.1` → `<repo>\tools\wdk\7600.16385.1`）。
+- 脚本只实现方案 A；方案 B 仍按 7.2 手工/补丁执行。
 
 ## 8. 参考资料
 
