@@ -1,6 +1,6 @@
 @echo off
 rem ==========================================================================
-rem Wrapper for build-nativeshell.ps1 (VS 2022 MSVC + WDK 7.1.0 headers/libs).
+rem Wrapper for build-nativeshell.ps1 (VS 2022 or newer MSVC + WDK 7.1.0 headers/libs).
 rem
 rem Usage: build-nativeshell.cmd [-Architecture x86|x64|all]
 rem                              [-ProjectDir <NativeShell dir>]

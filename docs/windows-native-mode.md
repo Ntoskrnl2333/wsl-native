@@ -14,7 +14,7 @@ pwsh scripts\wdk\setup-wdk.ps1
 cmd /c scripts\wdk\build-native.cmd samples\native-smoke x86 WIN7
 cmd /c scripts\wdk\build-native.cmd samples\native-smoke x64 WIN7
 
-# 现代 MSVC 路线（VS 2022 + Windows SDK，不走 build.exe）
+# 现代 MSVC 路线（VS 2022/2026 + Windows SDK，不走 build.exe）
 cmd /c samples\native-smoke\build-modern.cmd x64
 cmd /c samples\native-smoke\build-modern.cmd x86
 
@@ -170,7 +170,7 @@ NativeShell 通过 `install/add.reg` + `native.exe` 拷贝到 `%SystemRoot%\syst
 | 路线 | 编译器 / 构建系统 | 特点 | 状态 |
 | --- | --- | --- | --- |
 | A. WDK 7.1.0（NativeShell 同款） | `cl` 15.00.30729（VC9 时代）、`link` 9.00、`build.exe` 6.1.7063 | `sources` + `makefile`，`build /g /w`；工具虽老但最"正统"，NDK/legacy 示例都按它编写 | ✅ 已配置、已验证 |
-| B. 现代 MSVC | VS 2022 Community 17.14（MSVC 14.44.35207）+ Windows SDK 10.0.26100 | 不依赖 `build.exe`；直接用 `/SUBSYSTEM:NATIVE /NODEFAULTLIB` 链接 SDK 自带的 `nt.lib` + `ntdll.lib` | ✅ 已配置、已验证 |
+| B. 现代 MSVC | VS 2022 Community 17.14（MSVC 14.44.35207）或 VS 2026 Community 18.13（MSVC 14.52.37025）+ Windows SDK 10.0.26100 / 10.0.28000 | 不依赖 `build.exe`；直接用 `/SUBSYSTEM:NATIVE /NODEFAULTLIB` 链接 SDK 自带的 `nt.lib` + `ntdll.lib` | ✅ 已配置、已验证 |
 
 其它考虑过但没采用的路线：
 - **MinGW / MSYS2**：运行时、启动代码和 ABI 都是另一套，做不出干净的 Native 子系统程序，且与 MSVC/WDK 的工具会互相干扰。
@@ -306,15 +306,15 @@ imports: ntdll.dll
 
 ## 4. 现代 MSVC 路线（推荐写新代码时用）
 
-VS 2022 的 MSVC + Windows SDK 10 已经能直接产出 Native 子系统程序：SDK 的 `Lib\<ver>\um\<arch>\` 里同时有 `ntdll.lib` 和 `nt.lib`（后者包含 Native 启动代码），头文件里也有 `winternl.h`。
+VS 2022 / VS 2026 的 MSVC + Windows SDK 10 已经能直接产出 Native 子系统程序：SDK 的 `Lib\<ver>\um\<arch>\` 里同时有 `ntdll.lib` 和 `nt.lib`（后者包含 Native 启动代码），头文件里也有 `winternl.h`。
 
 ### 4.1 命令行配方
 
 以 `samples/native-smoke` 为例（`build-modern.cmd` 已封装）：
 
 ```cmd
-:: 先进入 VS 2022 开发者环境（对应架构）
-"C:\Program Files\Microsoft Visual Studio\2022\Community\Common7\Tools\VsDevCmd.bat" -arch=amd64 -host_arch=amd64
+:: 先进入 VS 开发者环境（对应架构；下面以本机 VS 2026 为例）
+"C:\Program Files\Microsoft Visual Studio\18\Community\Common7\Tools\VsDevCmd.bat" -arch=amd64 -host_arch=amd64
 
 cl /nologo /c /GS- /O1 /W3 /WX /DNDEBUG main.c crt-stubs.c
 
@@ -323,15 +323,17 @@ link /nologo /SUBSYSTEM:NATIVE /NODEFAULTLIB /MACHINE:X64 ^
      /OUT:native-smoke.exe
 ```
 
+VS 2022 环境把上面的 `VsDevCmd.bat` 路径换成 `C:\Program Files\Microsoft Visual Studio\2022\Community\Common7\Tools\VsDevCmd.bat` 即可（本机 VS 2022 17.14 / MSVC 14.44 也验证过）。
+
 - x64：入口 `/ENTRY:NtProcessStartup`。
 - x86：SDK 的 `nt.lib` 里是 stdcall 装饰名 `_NtProcessStartup@4`，**link 的 `/ENTRY` 要写 `NtProcessStartup@4`**（link 自己补下划线；写 `_NtProcessStartup@4` 会变成找 `__NtProcessStartup@4` 而失败）。编译要用 x86 的 `cl`。
 - `/NODEFAULTLIB` + 显式 `nt.lib ntdll.lib`：不拉 CRT，导入表仍只有 `ntdll.dll`。
 - `crt-stubs.c` 提供 `isspace` 和 `__security_init_cookie`：SDK 版 `nt.lib` 的启动对象引用了它们（解析命令行、初始化 cookie），而 `/NODEFAULTLIB` 下没人提供。由于用 `/GS-` 编译，cookie 初始化写成空函数即可。**如果自己开启 `/GS`，必须提供真正的 cookie 初始化**。
 - 也可以不用 `nt.lib`：自己实现 `void NTAPI NtProcessStartup(PPEB Peb)`，从 `PEB->ProcessParameters` 解析命令行，然后只链 `ntdll.lib`。这样连 `crt-stubs.c` 都不需要。[WinNative 的 BuildANativeEXE.md](https://github.com/BlueSkeye/WinNative/blob/main/BuildANativeEXE.md) 推荐的就是这种写法（VS 2022 项目属性：Subsystem=Native、附加依赖只加 `ntdll.lib`、忽略所有默认库、`/GS-`、禁用 C++ 异常）。
 
-### 4.2 VS 2022 GUI 项目属性（WinNative 版）
+### 4.2 VS 2022 / VS 2026 GUI 项目属性（WinNative 版）
 
-- 常规：配置类型 Application (.exe)、平台工具集 v143、Windows SDK 10.0（最新）。
+- 常规：配置类型 Application (.exe)、平台工具集 v143（VS 2022）或 v145（VS 2026）、Windows SDK 10.0（最新）。
 - 链接器 → 系统 → 子系统：`Native (/SUBSYSTEM:NATIVE)`。
 - 链接器 → 输入 → 附加依赖项：`ntdll.lib`；忽略所有默认库：`/NODEFAULTLIB`。
 - C/C++ → 代码生成：安全检查 `/GS-`、运行库 `/MT`（或不用 CRT）、C++ 异常：否。
@@ -347,7 +349,7 @@ Windows SDK 的 `winternl.h` 只声明了少量 Native API（`NtQueryInformation
 
 许可证各不相同，引入到本仓库前请核对。
 
-历史代码 NativeShell 用 VS 2022 的 MSVC 重新编译的实验与结果见第 7 节。
+NativeShell 用 VS 2022 / VS 2026 的 MSVC 重新编译的实验与结果见第 7 节。
 
 ## 5. Native Mode 程序的运行与测试
 
@@ -388,7 +390,7 @@ Native 程序在 Win32 下无法启动/附加，通常做法是内核调试：
 
 ## 7. 实验：用新版 MSVC 编译 NativeShell（2026-12-31）
 
-NativeShell 原本用 WDK 7.1.0 自带的 cl 15.00（VC9）编译。实测 VS 2022 Community 17.14 的 MSVC 14.44（v143）**可以**编译它，x86/x64 都能产出 Subsystem=Native、只导入 `ntdll.dll` 的 EXE。有两种做法：
+NativeShell 原本用 WDK 7.1.0 自带的 cl 15.00（VC9）编译。实测 VS 2022 Community 17.14 的 MSVC 14.44（v143）与 VS 2026 Community 18.13 的 MSVC 14.52（v145）**都可以**编译它，x86/x64 都能产出 Subsystem=Native、只导入 `ntdll.dll` 的 EXE。下面 7.1–7.4 记录 VS 2022 的完整过程与产物，VS 2026 的追加验证见 7.5。有两种做法：
 
 ### 7.1 方案 A：新 `cl` + WDK 7.1.0 头文件/库（源码零修改，推荐）
 
@@ -442,8 +444,21 @@ NativeShell 原本用 WDK 7.1.0 自带的 cl 15.00（VC9）编译。实测 VS 20
 
   参数：`-Architecture x86|x64|all`（默认 `all`）、`-ProjectDir <NativeShell 目录>`、`-BuildDir <构建根目录>`（输出到 `<BuildDir>\<arch>\`）。
 - 脚本做的事：解析 `sources` 里的 `TARGETNAME`/`SOURCES`（支持续行）；要求源文件是 `.c`；如果项目里有 `ndk\` 会自动加入 include；调用 `VsDevCmd.bat` 并清空 `INCLUDE`/`LIB`，用 WDK 7 的 include 与库编译/链接（`/GS /O2`）；最后检查 PE 头 `Subsystem=Native (1)`。每次构建先清掉输出目录里的 `*.obj` 做全量编译，并生成 `build-msvc-<arch>.cmd` 保留实际命令行。
-- 依赖：VS 2022（vswhere 查找带 `VC.Tools.x86.x64` 的安装）、WDK 7.1.0（`WDK_ROOT` → `C:\WinDDK\7600.16385.1` → `<repo>\tools\wdk\7600.16385.1`）。
+- 依赖：Visual Studio 2022 或更新版本（vswhere 取最新安装；本机当前为 VS 2026；VS 2022 仍可用）、WDK 7.1.0（`WDK_ROOT` → `C:\WinDDK\7600.16385.1` → `<repo>\tools\wdk\7600.16385.1`）。
 - 脚本只实现方案 A；方案 B 仍按 7.2 手工/补丁执行。
+
+### 7.5 VS 2026 追加验证（2026-12-31）
+
+随后本机安装了 Visual Studio Community 2026（18.13.12514.329，安装目录 `C:\Program Files\Microsoft Visual Studio\18\Community`；MSVC 14.52.37025，`cl` 19.52.37032，平台工具集 v145）。`VsDevCmd.bat` 默认选择 Windows SDK 10.0.28000.0。VS 2022（17.14 / MSVC 14.44）仍保留。
+
+| 构建 | 结果 |
+| --- | --- |
+| NativeShell（`scripts\msvc\build-nativeshell.ps1`，方案 A，`/GS`） | ✅ x86 20,992 B、x64 25,088 B；Subsystem=Native，导入仅 ntdll；`vswhere -latest` 自动选中 VS 2026 |
+| `native-smoke`（`build-modern.cmd`，纯 Windows SDK，`/GS-`） | ✅ x86 3,072 B、x64 3,584 B；Subsystem=Native，导入仅 ntdll；使用 Windows SDK 10.0.28000.0 |
+
+- 两套路线 x86/x64 的导入符号逐个对照本机 ntdll 导出（x64 查 `System32`，x86 查 `SysWOW64`），全部存在。
+- NativeShell 的已知警告（C4005/C4101/C4267）与 VS 2022 时相同，没有错误；x64 产物比 VS 2022 构建小 512 B，属于编译器版本差异。
+- 本次没有用 VS 2026 重跑 7.2 的方案 B（NativeShell + 纯 SDK 补丁）；纯 SDK 路线由 `native-smoke` 验证。
 
 ## 8. 参考资料
 
@@ -457,6 +472,8 @@ NativeShell 原本用 WDK 7.1.0 自带的 cl 15.00（VC9）编译。实测 VS 20
 - `NativeShell/build.yml`、`NativeShell/sources`、`NativeShell/install/add.reg`（本地 `reference/NativeShell`）
 
 ## 附录：本机验证记录（2026-12-28）
+
+> 2026-12-31 更新：本机后来安装了 Visual Studio Community 2026（18.13 / MSVC 14.52）与 Windows SDK 10.0.28000.0；VS 2022 仍保留。追加验证见 7.5。
 
 环境：Windows 10 Pro 26H2（build 26300.10251，x64）；未提权（标准 token，无管理员权限）；PowerShell 7.6.11。
 

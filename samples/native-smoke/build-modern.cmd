@@ -1,7 +1,7 @@
 @echo off
 rem ==========================================================================
 rem Build this sample as a Windows Native Mode executable with the modern
-rem MSVC toolchain (Visual Studio 2022 + Windows 10/11 SDK), without the
+rem MSVC toolchain (Visual Studio 2022 or newer + Windows 10/11 SDK), without the
 rem WDK 7.1.0 build.exe system.
 rem
 rem Usage: build-modern.cmd [x86|x64]     (default: x64)

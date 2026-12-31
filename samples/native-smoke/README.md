@@ -9,7 +9,7 @@ Windows Native Mode 构建冒烟示例：一个 Subsystem=Native、只依赖 `nt
 ..\..\scripts\wdk\build-native.cmd . x86 WIN7
 ..\..\scripts\wdk\build-native.cmd . x64 WIN7
 
-:: 现代 MSVC 路线（VS 2022 + Windows SDK）
+:: 现代 MSVC 路线（VS 2022/2026 + Windows SDK）
 build-modern.cmd x86
 build-modern.cmd x64
 ```

@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    Build NativeShell with the Visual Studio 2022 MSVC compiler (modern cl) and
+    Build NativeShell with the Visual Studio MSVC compiler (modern cl; VS 2022 or newer) and
     the WDK 7.1.0 headers/libraries.
 
 .DESCRIPTION
@@ -13,7 +13,8 @@
     Win32; see docs\windows-native-mode.md.
 
     Requirements:
-      * Visual Studio 2022 with the MSVC C++ build tools (found via vswhere)
+      * Visual Studio 2022 or newer with the MSVC C++ build tools (vswhere
+        picks the latest installation; verified with VS 2022 and VS 2026)
       * WDK 7.1.0 unpacked at %WDK_ROOT%, C:\WinDDK\7600.16385.1, or
         <repo>\tools\wdk\7600.16385.1
 
