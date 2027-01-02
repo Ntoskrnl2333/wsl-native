@@ -1,5 +1,5 @@
 /*
- * Helper required when NativeShell is built with a modern MSVC and /GS.
+ * Helper required when building with a modern MSVC and /GS.
  *
  * Newer compilers emit calls to __report_rangecheckfailure for array-bounds
  * checks, but the WDK 7.1.0 libraries do not provide this symbol.  A native
